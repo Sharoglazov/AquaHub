@@ -1,5 +1,8 @@
 package com.aquacontrol.app.ui
 
+import androidx.compose.ui.res.stringResource
+import com.aquacontrol.app.R
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,7 +65,7 @@ fun AquariumApp(vm: AquariumViewModel = viewModel()) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("AquaControl · ${state.deviceId}")
+                        Text("${stringResource(R.string.app_name)} · ${state.deviceId}")
                     }
                 },
                 actions = {

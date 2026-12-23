@@ -13,6 +13,11 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -21,6 +26,47 @@ import com.aquacontrol.app.data.Metrics
 import com.aquacontrol.app.data.Threshold
 import com.aquacontrol.app.ui.UiState
 import com.aquacontrol.app.ui.components.SectionTitle
+import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private val timeFormat = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss")
+private const val STALE_AFTER_SECONDS = 30L
+
+private fun Threshold.breached(value: Double?) = enabled && value != null &&
+    ((minValue != null && value < minValue) || (maxValue != null && value > maxValue))
+
+internal fun UiState.summary(now: Instant): String = when {
+    loading -> "Загрузка показаний…"
+    !online -> "Нет связи с аквариумом"
+    measuredAt == null || metrics.isEmpty() -> "Нет показаний"
+    !now.isBefore(measuredAt.plusSeconds(STALE_AFTER_SECONDS)) -> "Данные устарели"
+    alerts.any { it.active } || thresholds.any { it.breached(metrics[it.metric]) } ->
+        "Требуется внимание"
+    !connected -> "Ожидание обновлений"
+    thresholds.none { it.enabled } -> "Контроль порогов отключён"
+    thresholds.any { it.enabled && it.metric !in metrics } -> "Неполные данные"
+    else -> "Всё в норме"
+}
+
+@Composable
+private fun AquariumSummary(state: UiState) {
+    val measuredAt = state.measuredAt
+    var now by remember(measuredAt) { mutableStateOf(Instant.now()) }
+    LaunchedEffect(measuredAt) {
+        if (measuredAt != null) {
+            delay(measuredAt.plusSeconds(STALE_AFTER_SECONDS).toEpochMilli() - System.currentTimeMillis() + 1)
+            now = Instant.now()
+        }
+    }
+    val timestamp = measuredAt?.atZone(ZoneId.systemDefault())?.format(timeFormat) ?: "—"
+    Column {
+        Text(state.summary(now), style = MaterialTheme.typography.titleLarge)
+        Text("Последнее измерение: $timestamp", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
 
 @Composable
 fun DashboardScreen(state: UiState) {
@@ -32,6 +78,9 @@ fun DashboardScreen(state: UiState) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(2) }) {
+            AquariumSummary(state)
+        }
         if (activeAlerts.isNotEmpty()) {
             item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(2) }) {
                 AlertBanner(activeAlerts)
@@ -52,10 +101,7 @@ fun DashboardScreen(state: UiState) {
 
 @Composable
 private fun MetricCard(metric: String, value: Double?, threshold: Threshold?) {
-    val breached = value != null && threshold != null && threshold.enabled && (
-        (threshold.minValue != null && value < threshold.minValue) ||
-            (threshold.maxValue != null && value > threshold.maxValue)
-        )
+    val breached = threshold?.breached(value) == true
     val container = if (breached)
         MaterialTheme.colorScheme.errorContainer
     else MaterialTheme.colorScheme.surface

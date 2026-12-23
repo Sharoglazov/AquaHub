@@ -25,6 +25,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.jsonPrimitive
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+
+// SQLite may return UTC without an offset, while WebSocket frames include it.
+internal fun measurementTime(ts: String?): Instant? = ts?.let {
+    runCatching { Instant.parse(it) }.getOrNull()
+        ?: runCatching { LocalDateTime.parse(it).toInstant(ZoneOffset.UTC) }.getOrNull()
+}
 
 /** Snapshot of everything the UI renders. */
 data class UiState(
@@ -32,6 +41,7 @@ data class UiState(
     val online: Boolean = false,
     val connected: Boolean = false,        // WebSocket connected
     val metrics: Map<String, Double> = emptyMap(),
+    val measuredAt: Instant? = null,
     val actuators: Map<String, ActuatorState> = emptyMap(),
     val thresholds: List<Threshold> = emptyList(),
     val alerts: List<Alert> = emptyList(),
@@ -63,6 +73,7 @@ class AquariumViewModel(
         viewModelScope.launch {
             try {
                 val latest = api.latest(deviceId)
+                val measuredAt = measurementTime(latest.ts)
                 val device = runCatching { api.getDevice(deviceId) }.getOrNull()
                 val actuators = api.actuators(deviceId).associateBy { it.actuator }
                 val thresholds = api.thresholds(deviceId)
@@ -70,9 +81,12 @@ class AquariumViewModel(
                 val feeding = api.feedingSchedules(deviceId)
                 val light = api.lightScenarios(deviceId)
                 _state.update {
+                    val keepLive = it.measuredAt != null &&
+                        (measuredAt == null || it.measuredAt >= measuredAt)
                     it.copy(
-                        online = device?.online ?: false,
-                        metrics = latest.metrics,
+                        online = if (keepLive) it.online else device?.online ?: false,
+                        metrics = if (keepLive) it.metrics else latest.metrics,
+                        measuredAt = if (keepLive) it.measuredAt else measuredAt,
                         actuators = actuators,
                         thresholds = thresholds,
                         alerts = alerts,
@@ -95,18 +109,22 @@ class AquariumViewModel(
             while (true) {
                 try {
                     socket.frames().collect { frame ->
+                        if (frame.data["device_id"]?.jsonPrimitive?.content != deviceId) return@collect
                         when (frame.type) {
                             "telemetry" -> {
+                                val measuredAt = measurementTime(frame.data["ts"]?.jsonPrimitive?.content)
+                                    ?: return@collect
                                 val metrics = frame.data["metrics"]?.let { el ->
                                     runCatching {
                                         Network.json.decodeFromJsonElement(
                                             kotlinx.serialization.serializer<Map<String, Double>>(), el
                                         )
                                     }.getOrNull()
-                                }
+                                } ?: return@collect
                                 _state.update {
+                                    if (it.measuredAt != null && measuredAt < it.measuredAt) return@update it
                                     it.copy(connected = true, online = true,
-                                        metrics = metrics ?: it.metrics)
+                                        metrics = metrics, measuredAt = measuredAt)
                                 }
                             }
                             "status" -> {
@@ -118,6 +136,8 @@ class AquariumViewModel(
                         }
                     }
                 } catch (_: Exception) {
+                    // Retry below on both errors and normal socket closure.
+                } finally {
                     _state.update { it.copy(connected = false) }
                 }
                 delay(3000) // reconnect backoff
