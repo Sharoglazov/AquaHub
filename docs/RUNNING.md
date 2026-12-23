@@ -103,14 +103,13 @@ AQUA_DEVICE_ID=tank-01 AQUA_BROKER_HOST=localhost python agent.py
 
 ## Вариант C. Android-приложение
 
-Открыть каталог `android/` в **Android Studio** (Giraffe и новее). При первом открытии
-Studio синхронизирует Gradle и при необходимости до-генерирует `gradle-wrapper.jar`.
+Откройте каталог `android/` в Android Studio или используйте Gradle Wrapper из репозитория.
 
-> В репозиторий включён официальный `gradle/wrapper/gradle-wrapper.jar` (Gradle 8.9) и
+> В репозиторий включены Gradle Wrapper (Gradle 8.14.5) и
 > скрипты `gradlew` / `gradlew.bat`, так что сборка из командной строки тоже работает:
 > `./gradlew :app:assembleDebug`. Требуется JDK 17 и Android SDK (compileSdk 34).
 
-Адреса backend зашиты в `app/build.gradle.kts` через `BuildConfig`:
+При сборке приложение получает настройки через `BuildConfig`.
 
 | Поле | Значение по умолчанию | Комментарий |
 |------|-----------------------|-------------|
@@ -119,7 +118,34 @@ Studio синхронизирует Gradle и при необходимости 
 | `DEVICE_ID` | `tank-01` | Отображаемое устройство |
 | `API_KEY` | (пусто) | Заполнить, если backend защищён ключом |
 
-Для реального телефона замените `10.0.2.2` на IP-адрес машины с backend (в одной сети).
+Для другого сервера добавьте в `android/local.properties` строку
+`aqua.host=192.168.1.10` со своим адресом без протокола и порта. Пересоберите APK.
+Для физического телефона сервер должен быть доступен из локальной сети.
+
+### Локальный запуск на Windows
+
+Установите Python 3.12, JDK 17, Android SDK 34 с Build Tools 34.0.0,
+Platform Tools, Command-line Tools и Emulator. Укажите пути в `JAVA_HOME` и
+`ANDROID_HOME`. Запустите Mosquitto на localhost:1883. Для эмулятора создайте
+виртуальное устройство `AquaHub34` с Android 14. Оставьте порт 5562 свободным.
+
+Из корня проекта в PowerShell выполните
+
+```powershell
+python -m venv "$HOME\.aquahub-venv"
+& "$HOME\.aquahub-venv\Scripts\python.exe" -m pip install -r backend/requirements.txt -r firmware/requirements.txt
+.\scripts\windows\build.cmd
+.\scripts\windows\AquaHub.cmd
+```
+
+Для повторного запуска достаточно `AquaHub.cmd`. Он запускает локальный сервер
+с симулятором, если порт 8000 не обслуживает API, открывает эмулятор и устанавливает
+собранный APK. База хранится в `%LOCALAPPDATA%\AquaHub`. Для запуска только
+сервера с симулятором используйте `scripts\windows\start.cmd`.
+
+Снимки приложения на Android 14 — [дашборд](screenshots/dashboard.png),
+[графики](screenshots/charts.png), [управление](screenshots/control.png)
+и [сценарии](screenshots/scenarios.png).
 
 ---
 
