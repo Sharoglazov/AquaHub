@@ -70,6 +70,7 @@ class AquariumViewModel(
 
     // ------------------------------------------------------------------ loading
     fun refreshAll() {
+        _state.update { it.copy(loading = true) }
         viewModelScope.launch {
             try {
                 val latest = api.latest(deviceId)

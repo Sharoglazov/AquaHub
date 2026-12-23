@@ -12,6 +12,10 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,15 +38,28 @@ import java.time.format.DateTimeFormatter
 private val timeFormat = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss")
 private const val STALE_AFTER_SECONDS = 30L
 
-private fun Threshold.breached(value: Double?) = enabled && value != null &&
-    ((minValue != null && value < minValue) || (maxValue != null && value > maxValue))
+internal enum class Reading(val label: String) {
+    LOW("Ниже нормы"), HIGH("Выше нормы"), NORMAL("В норме"),
+    DISABLED("Без контроля"), MISSING("Нет данных"), STALE("Нет свежих данных");
+
+    val breached get() = this == LOW || this == HIGH
+}
+
+internal fun Threshold?.reading(value: Double?, fresh: Boolean = true): Reading = when {
+    value == null -> Reading.MISSING
+    !fresh -> Reading.STALE
+    this == null || !enabled || (minValue == null && maxValue == null) -> Reading.DISABLED
+    minValue != null && value < minValue -> Reading.LOW
+    maxValue != null && value > maxValue -> Reading.HIGH
+    else -> Reading.NORMAL
+}
 
 internal fun UiState.summary(now: Instant): String = when {
     loading -> "Загрузка показаний…"
     !online -> "Нет связи с аквариумом"
     measuredAt == null || metrics.isEmpty() -> "Нет показаний"
     !now.isBefore(measuredAt.plusSeconds(STALE_AFTER_SECONDS)) -> "Данные устарели"
-    alerts.any { it.active } || thresholds.any { it.breached(metrics[it.metric]) } ->
+    alerts.any { it.active } || thresholds.any { it.reading(metrics[it.metric]).breached } ->
         "Требуется внимание"
     !connected -> "Ожидание обновлений"
     thresholds.none { it.enabled } -> "Контроль порогов отключён"
@@ -51,7 +68,7 @@ internal fun UiState.summary(now: Instant): String = when {
 }
 
 @Composable
-private fun AquariumSummary(state: UiState) {
+fun DashboardScreen(state: UiState, onRefresh: () -> Unit) {
     val measuredAt = state.measuredAt
     var now by remember(measuredAt) { mutableStateOf(Instant.now()) }
     LaunchedEffect(measuredAt) {
@@ -61,15 +78,7 @@ private fun AquariumSummary(state: UiState) {
         }
     }
     val timestamp = measuredAt?.atZone(ZoneId.systemDefault())?.format(timeFormat) ?: "—"
-    Column {
-        Text(state.summary(now), style = MaterialTheme.typography.titleLarge)
-        Text("Последнее измерение: $timestamp", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-fun DashboardScreen(state: UiState) {
+    val fresh = state.online && measuredAt != null && now.isBefore(measuredAt.plusSeconds(STALE_AFTER_SECONDS))
     val activeAlerts = state.alerts.filter { it.active }
 
     LazyVerticalGrid(
@@ -79,7 +88,11 @@ fun DashboardScreen(state: UiState) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(2) }) {
-            AquariumSummary(state)
+            Column {
+                Text(state.summary(now), style = MaterialTheme.typography.titleLarge)
+                Text("Последнее измерение: $timestamp", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         if (activeAlerts.isNotEmpty()) {
             item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(2) }) {
@@ -88,23 +101,33 @@ fun DashboardScreen(state: UiState) {
         }
 
         item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(2) }) {
-            SectionTitle("Параметры воды")
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                SectionTitle("Параметры воды", Modifier.weight(1f))
+                TextButton(onClick = onRefresh, enabled = !state.loading) {
+                    Text(if (state.loading) "Обновление…" else "Обновить")
+                }
+            }
         }
 
         items(Metrics.ORDER) { metric ->
             val value = state.metrics[metric]
             val threshold = state.thresholds.firstOrNull { it.metric == metric }
-            MetricCard(metric, value, threshold)
+            MetricCard(metric, value, threshold, fresh)
         }
     }
 }
 
 @Composable
-private fun MetricCard(metric: String, value: Double?, threshold: Threshold?) {
-    val breached = threshold?.breached(value) == true
-    val container = if (breached)
-        MaterialTheme.colorScheme.errorContainer
-    else MaterialTheme.colorScheme.surface
+private fun MetricCard(metric: String, value: Double?, threshold: Threshold?, fresh: Boolean) {
+    val reading = threshold.reading(value, fresh)
+    val colors = MaterialTheme.colorScheme
+    val accent = when {
+        reading.breached -> colors.onErrorContainer
+        reading == Reading.NORMAL -> if (isSystemInDarkTheme()) Color(0xFF81C784) else Color(0xFF176734)
+        else -> colors.onSurfaceVariant
+    }
+    val container = if (reading.breached) colors.errorContainer else colors.surface
 
     Card(
         colors = CardDefaults.cardColors(containerColor = container),
@@ -119,14 +142,14 @@ private fun MetricCard(metric: String, value: Double?, threshold: Threshold?) {
                     value?.let { Metrics.format(metric, it) } ?: "—",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
-                    color = if (breached) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurface,
+                    color = accent,
                 )
                 Text("  ${Metrics.unit(metric)}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 4.dp))
             }
+            Text(reading.label, color = accent, style = MaterialTheme.typography.labelMedium)
             if (threshold != null && threshold.enabled) {
                 val lo = threshold.minValue?.let { Metrics.format(metric, it) } ?: "—"
                 val hi = threshold.maxValue?.let { Metrics.format(metric, it) } ?: "—"

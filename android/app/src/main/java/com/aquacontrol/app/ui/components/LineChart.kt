@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun LineChart(
     values: List<Double>,
+    positions: List<Float>,
     modifier: Modifier = Modifier,
     lineColor: Color = MaterialTheme.colorScheme.primary,
     minThreshold: Double? = null,
@@ -66,7 +67,7 @@ fun LineChart(
         val span = (hi - lo).toFloat()
 
         fun y(v: Double) = size.height - ((v - lo).toFloat() / span) * size.height
-        fun x(i: Int) = size.width * i / (values.size - 1)
+        fun x(i: Int) = size.width * positions[i].coerceIn(0f, 1f)
 
         // horizontal grid lines
         for (g in 0..4) {
@@ -84,7 +85,7 @@ fun LineChart(
 
         // filled area under the line
         val area = Path().apply {
-            moveTo(0f, size.height)
+            moveTo(x(0), size.height)
             lineTo(x(0), y(values[0]))
             values.forEachIndexed { i, v -> lineTo(x(i), y(v)) }
             lineTo(x(values.size - 1), size.height)

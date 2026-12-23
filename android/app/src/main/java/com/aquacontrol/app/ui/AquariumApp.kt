@@ -1,6 +1,8 @@
 package com.aquacontrol.app.ui
 
 import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.aquacontrol.app.ui.screens.HistoryPeriod
 import com.aquacontrol.app.R
 
 import androidx.compose.foundation.layout.Column
@@ -50,7 +52,8 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 @Composable
 fun AquariumApp(vm: AquariumViewModel = viewModel()) {
     val state by vm.state.collectAsState()
-    var tab by remember { mutableStateOf(Tab.Dashboard) }
+    var period by rememberSaveable { mutableStateOf(HistoryPeriod.HOUR) }
+    var tab by rememberSaveable { mutableStateOf(Tab.Dashboard) }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(state.error) {
@@ -90,8 +93,8 @@ fun AquariumApp(vm: AquariumViewModel = viewModel()) {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             when (tab) {
-                Tab.Dashboard -> DashboardScreen(state)
-                Tab.Charts -> ChartsScreen(state)
+                Tab.Dashboard -> DashboardScreen(state, vm::refreshAll)
+                Tab.Charts -> ChartsScreen(state, period) { period = it }
                 Tab.Control -> ControlScreen(state, vm)
                 Tab.Scenarios -> ScenariosScreen(state, vm)
             }

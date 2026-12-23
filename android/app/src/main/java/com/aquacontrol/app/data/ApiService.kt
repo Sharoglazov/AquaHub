@@ -24,6 +24,8 @@ interface ApiService {
     suspend fun history(
         @Path("id") id: String,
         @Query("metric") metric: String? = null,
+        @Query("start") start: String,
+        @Query("end") end: String,
         @Query("max_points") maxPoints: Int = 300,
     ): List<MetricSeries>
 
